@@ -26,7 +26,12 @@ int main() {
     int errors = 0;
 
     // --- Load the external serif font (copied to build dir by CMake) ---
-    scibar::Font serifFont = scibar::loadFont("LibertinusSerif-Regular.ttf", 18.0f);
+    auto loadedFont = scibar::loadFont("LibertinusSerif-Regular.ttf", 18.0f);
+    if (!loadedFont) {
+        fprintf(stderr, "Failed to load font 'LibertinusSerif-Regular.ttf'\n");
+        return 1;
+    }
+    scibar::Font serifFont = *loadedFont;
 
     // --- Setup canvas ---
     const int W = 400, H = 650;

@@ -176,9 +176,10 @@ Both are backed by static data — calling them repeatedly costs nothing.
 ### Q: How do I use a custom font?
 
 ```cpp
-scibar::Font font = scibar::loadFont("path/to/MyFont.ttf", 16.0f);
-Style style = Style::defaultLight();
-style.font = font;
+if (auto font = scibar::loadFont("path/to/MyFont.ttf", 16.0f)) {
+    Style style = Style::defaultLight();
+    style.font = *font;  // loadFont() returns std::nullopt on failure
+}
 ```
 
 The font is loaded once and kept in memory for the lifetime of the
@@ -411,17 +412,41 @@ See `examples/no_png/` for a complete example.
 
 ### Q: What happens if I pass invalid data?
 
-scibar uses **assertions** for invalid input (log scale with `min <= 0`,
-null canvas pixels, zero-dimension `Rect`).  In debug builds, the program
-halts immediately with a clear message.  In release builds (`-DNDEBUG`),
-behavior is undefined — the caller is responsible for providing valid data.
+It depends on *what kind* of invalid data. scibar deliberately splits error
+handling into two tiers:
+
+**1. Invalid input (caller bugs)** — caught with `assert()` in **debug
+builds**, halting immediately with a clear message. Examples: a log scale
+with `min <= 0`, null canvas pixels, a zero-dimension `Rect`, an empty
+colormap, or `targetCount < 2`. In release builds (`-DNDEBUG`) these
+assertions are compiled out and invalid input is **undefined behavior** — the
+caller is responsible for validating inputs before calling.
+
+**2. Runtime I/O failures (environment, not caller bugs)** — reported via
+`bool`/empty return values in **all** builds. `writePPM()`, `writeTGA()`, and
+`exportColorbar()` return `false` when the output file cannot be opened or
+written; `imageToDataURI()` returns an empty string when the file cannot be
+read.
+
+A few functions are fully defensive and never fail at all: `sampleColormap()`
+clamps its input and `unionRect()` handles empty rectangles.
+
+> **Not all functions are equal.** Some validate eagerly (the drawing
+> functions), some report runtime failures via return values (the file
+> writers), and some (e.g. `computeLegendLayout()` and the font/measurement
+> functions) assume a valid font and canvas without any check. The exact
+> preconditions (`@pre`) and release-build behavior (`@warning`) for each
+> function are documented in the [API Reference](annotated.html).
 
 ### Q: Does scibar throw exceptions?
 
 No. scibar does not throw exceptions and does not use error codes.
-Invalid input triggers assertions in debug builds.  This is a deliberate
-design choice: scibar is a low-level building block, and the caller is
-expected to validate inputs.
+This is a deliberate design choice: scibar is a low-level building block
+aimed at exception-free environments (embedded targets, `-fno-exceptions`),
+and the caller is expected to validate inputs. Invalid input triggers
+assertions in debug builds; runtime I/O failures are returned as `bool`/empty
+values. See the question above for the full picture, and the per-function
+`@pre`/`@warning` tags in the [API Reference](annotated.html) for specifics.
 
 ### The vector output format of scibar is SVG, but I need PDF!
 

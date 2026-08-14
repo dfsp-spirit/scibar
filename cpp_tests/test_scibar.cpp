@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <sstream>
 #include <fstream>
@@ -443,7 +444,9 @@ TEST_CASE("fontFamilyName custom font (Libertinus)", "[font]") {
     std::string path = findLibertinusFont();
     REQUIRE_FALSE(path.empty());  // the bundled font must be present in the repo
 
-    scibar::Font font = scibar::loadFont(path.c_str(), 18.0f);
+    auto loadedFont = scibar::loadFont(path.c_str(), 18.0f);
+    REQUIRE(loadedFont.has_value());
+    scibar::Font font = *loadedFont;
     REQUIRE(scibar::fontFamilyName(font) == "Libertinus Serif");
 }
 
@@ -539,7 +542,9 @@ TEST_CASE("embedFontInSvg round-trips custom font bytes", "[svg][font]") {
 
     EmbedFixture fx;
     scibar::Style style = scibar::Style::defaultLight();
-    style.font = scibar::loadFont(path.c_str(), 18.0f);
+    auto loadedFont = scibar::loadFont(path.c_str(), 18.0f);
+    REQUIRE(loadedFont.has_value());
+    style.font = *loadedFont;
     style.embedFontInSvg = true;
 
     std::string svg = fx.render(style);

@@ -219,11 +219,12 @@ float codepointAdvance(const Font& font, int leftCodepoint, int rightCodepoint);
 std::vector<Tick> generateTicks(const Scale& scale, int targetCount = 5, int precision = 6);
 
 // Font loading: parse a .ttf file from disk for development and testing.
-// Returns a Font whose handle points to scibar-managed internal storage.
+// Returns an optional Font whose handle points to scibar-managed internal
+// storage; std::nullopt if the file cannot be read or is not a valid font.
 // Caller does not own the returned resources — the font data persists for
 // the lifetime of the process. In production, omit this call and rely on
 // the embedded Inter font (Font::handle == nullptr).
-Font loadFont(const char* ttfFilePath, float size = 14.0f);
+std::optional<Font> loadFont(const char* ttfFilePath, float size = 14.0f);
 
 } // namespace scibar
 ```
@@ -311,11 +312,12 @@ out << svg_data;
 ### Tier 1 — Disk-loaded (Development & Testing)
 
 ```cpp
-scibar::Font font = scibar::loadFont("fonts/Inter-Regular.ttf", 14.0f);
-style.font = font;
+if (auto font = scibar::loadFont("fonts/Inter-Regular.ttf", 14.0f)) {
+    style.font = *font;  // std::nullopt on failure
+}
 ```
 
-`loadFont()` reads the .ttf file at startup, parses it, and retains it in internal static storage for the lifetime of the process. No cleanup required by the caller. This is the intended workflow during development — no 300KB header to scroll past.
+`loadFont()` reads the .ttf file at startup, parses it, and retains it in internal static storage for the lifetime of the process. No cleanup required by the caller. This is the intended workflow during development — no 300KB header to scroll past. It returns `std::nullopt` (and never prints to stderr) if the file cannot be read or parsed, so callers can detect failure at runtime.
 
 ### Tier 2 — Embedded (Production, planned for later)
 

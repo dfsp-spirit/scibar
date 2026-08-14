@@ -189,8 +189,9 @@ configuration required.
 To use a custom font during development:
 
 ```cpp
-scibar::Font font = scibar::loadFont("path/to/font.ttf", 14.0f);
-style.font = font;
+if (auto font = scibar::loadFont("path/to/font.ttf", 14.0f)) {
+    style.font = *font;  // loadFont() returns std::nullopt if the file is unreadable
+}
 ```
 
 ### Two Output Backends

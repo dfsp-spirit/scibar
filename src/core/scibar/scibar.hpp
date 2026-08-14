@@ -6,6 +6,23 @@
 /// logarithmic, diverging, and categorical data scales, with built-in
 /// perceptually-uniform colormaps.
 ///
+/// @par Error handling
+/// scibar is a low-level building block and does **not** throw exceptions.
+/// Two mechanisms are used:
+/// - **Invalid input** (e.g. a log scale with `min <= 0`, null canvas
+///   pixels, a zero-dimension `Rect`, an empty colormap) is caught by
+///   `assert()` in **debug builds**, halting immediately with a clear
+///   message. In release builds (`-DNDEBUG`) these checks are compiled out
+///   and invalid input is **undefined behavior** — the caller must validate
+///   inputs.
+/// - **Runtime I/O failures** (e.g. an unwritable output file, an unreadable
+///   font/image file) are reported via `bool`/empty return values in *all*
+///   builds.
+///
+/// Every public function documents its exact behavior via `@pre`
+/// (preconditions) and `@warning` (release-build behavior) tags. See also the
+/// [FAQ](md_docs_FAQ.html) "Error Handling" section for the general policy.
+///
 /// @par Quick start (3 steps)
 /// @code
 ///   // 1. In exactly one .cpp file:
@@ -308,7 +325,9 @@ struct Scale {
 ///
 /// @par Loading a custom font
 /// @code
-/// scibar::Font font = scibar::loadFont("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 16.0f);
+/// if (auto font = scibar::loadFont("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 16.0f)) {
+///     style.font = *font;  // loadFont() returns std::nullopt on failure
+/// }
 /// @endcode
 ///
 /// @note The font handle stores internal rasterization data loaded by
@@ -606,6 +625,9 @@ struct Rect {
 /// Rect total = unionRect(bar, ticks);  // combined bounds
 /// @endcode
 ///
+/// @note This function is total — it never asserts and never fails for any
+/// input; empty rectangles are handled as documented.
+///
 /// @param a First rectangle.
 /// @param b Second rectangle. If either is empty (width ≤ 0 or height ≤ 0),
 ///          the other is returned unchanged.
@@ -867,12 +889,12 @@ struct ExportOpts {
 ///
 /// @par Example
 /// @code
-/// // Linux
-/// Font font = loadFont("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 16.0f);
-/// // macOS
-/// Font font = loadFont("/Library/Fonts/Arial.ttf", 14.0f);
-/// // Assign to style
-/// style.font = font;
+/// if (auto font = loadFont("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 16.0f)) {
+///     style.font = *font;  // custom font loaded
+/// } else {
+///     // Load failed — fall back to the embedded Inter font (Font{}),
+///     // or handle the error in whatever way suits your application.
+/// }
 /// @endcode
 ///
 /// @note For zero-config usage, leave `Font::handle == nullptr` (the
@@ -881,14 +903,21 @@ struct ExportOpts {
 /// @note The font size is in **pixels** (height of the em-square), not
 /// points. At 14px, typical lowercase letters are ~7–8px tall.
 ///
+/// @note Load failure is **not** an assertion and never prints to stderr:
+/// a null/empty path, a missing or unreadable file, or invalid font data
+/// simply returns `std::nullopt`, in *all* builds. `size` should be positive
+/// but is not validated.
+///
 /// @param ttfFilePath Path to a `.ttf` font file.
 /// @param size        Font size in pixels (default 14).
 ///
-/// @return A Font with an internal handle. The caller does not own the
-///         returned resources and should not free them.
+/// @return A `std::optional<Font>`. On success, a Font with an internal
+///         handle (the caller does not own the returned resources and should
+///         not free them). `std::nullopt` if the file could not be read or
+///         is not a valid font.
 ///
 /// @see Font, Style, Style::font
-Font loadFont(const char* ttfFilePath, float size = 14.0f);
+std::optional<Font> loadFont(const char* ttfFilePath, float size = 14.0f);
 
 // --- Text measurement ---
 
@@ -903,6 +932,11 @@ Font loadFont(const char* ttfFilePath, float size = 14.0f);
 /// // dims[0] = width in pixels, dims[1] = height in pixels
 /// printf("Label will be %.0f x %.0f pixels\n", dims[0], dims[1]);
 /// @endcode
+///
+/// @pre `font` must be valid — either default-constructed (uses the embedded
+/// Inter font) or a handle returned by loadFont().
+/// @warning `font` is not validated; in release builds (`-DNDEBUG`) a stale
+/// or corrupted handle is undefined behavior.
 ///
 /// @param text The string to measure (can contain Unicode characters).
 /// @param font The font to use for measurement.
@@ -925,6 +959,11 @@ std::array<float, 2> measureText(const std::string& text, const Font& font);
 /// // m.descender is negative, so: textBottom > baseline
 /// @endcode
 ///
+/// @pre `font` must be valid — default-constructed (embedded Inter) or from
+/// loadFont().
+/// @warning `font` is not validated; in release builds (`-DNDEBUG`) a stale
+/// or corrupted handle is undefined behavior.
+///
 /// @param font The font to query.
 ///
 /// @return FontMetrics with `ascender`, `descender` (negative), and
@@ -941,6 +980,11 @@ FontMetrics fontMetrics(const Font& font);
 /// when `Style::fontFamily` is empty, so a custom font loaded via loadFont()
 /// is rendered with the correct family in SVG viewers without the user having
 /// to know the family name.
+///
+/// @pre `font` must be valid — default-constructed (embedded Inter) or from
+/// loadFont().
+/// @warning `font` is not validated; in release builds (`-DNDEBUG`) a stale
+/// or corrupted handle is undefined behavior.
 ///
 /// @param font The font (may be the embedded Inter or a loadFont() handle).
 /// @return The family name, e.g. "Inter" or "Libertinus Serif", or "" if none.
@@ -959,6 +1003,11 @@ std::string fontFamilyName(const Font& font);
 /// float cursorX = textAdvance(font, "Temperature", 5);
 /// // cursorX = X position right after "Tempe"
 /// @endcode
+///
+/// @pre `font` must be valid (default-constructed or from loadFont()), and
+/// `upToIndex` must be in `[0, text.size()]` (asserted in debug builds).
+/// @warning In release builds (`-DNDEBUG`) an out-of-range `upToIndex` or an
+/// invalid `font` handle is undefined behavior.
 ///
 /// @param font      The font.
 /// @param text      The full text string.
@@ -979,6 +1028,11 @@ float textAdvance(const Font& font, const std::string& text, int upToIndex);
 ///
 /// @note Returns 0 if no kerning pair exists. Not all fonts have kerning
 /// tables.
+///
+/// @pre `font` must be valid — default-constructed (embedded Inter) or from
+/// loadFont(). Codepoints may be 0 for "no glyph" (returns plain advance).
+/// @warning `font` is not validated; in release builds (`-DNDEBUG`) a stale
+/// or corrupted handle is undefined behavior.
 ///
 /// @param font           The font.
 /// @param leftCodepoint  Unicode codepoint of the left (preceding) character.
@@ -1013,6 +1067,12 @@ float codepointAdvance(const Font& font, int leftCodepoint, int rightCodepoint);
 /// - **Diverging**: Symmetric ticks around `midpoint`.
 /// - **Categorical**: One tick per colormap entry (integer indices).
 ///
+/// @pre `scale.min` < `scale.max`, `targetCount` >= 2, and `precision` >= 0
+/// (all asserted in debug builds). For logarithmic scales, `scale.min` must
+/// also be > 0 (log of zero is undefined).
+/// @warning In release builds (`-DNDEBUG`) the assertions are removed;
+/// invalid scales/targets are undefined behavior.
+///
 /// @param scale       The data domain (min, max, type).
 /// @param targetCount Desired number of ticks. The algorithm chooses a nearby
 ///                    "nice" number that may differ slightly.
@@ -1041,6 +1101,11 @@ std::vector<Tick>    generateTicks(const Scale& scale, int targetCount = 5, int 
 /// @note Only meaningful for Linear and Diverging scales. For Log and
 /// Categorical scales, this returns an empty vector.
 ///
+/// @pre `subTicksPerInterval` >= 1 (asserted in debug builds). The `scale`
+/// and `majorTicks` follow the same validity rules as generateTicks().
+/// @warning In release builds (`-DNDEBUG`) invalid input is undefined
+/// behavior.
+///
 /// @param scale              The data domain.
 /// @param majorTicks         The major tick positions (typically from
 ///                           generateTicks()).
@@ -1068,6 +1133,10 @@ std::vector<SubTick> generateSubTicks(const Scale& scale,
 /// // Transparent background (for overlays / PNG export)
 /// fillCanvas(canvas, Color{0, 0, 0, 0});
 /// @endcode
+///
+/// @pre `canvas.pixels` must be non-null (asserted in debug builds).
+/// @warning In release builds (`-DNDEBUG`) the assertion is removed; a null
+/// pixel buffer is undefined behavior.
 ///
 /// @param canvas The target pixel buffer (modified in-place).
 /// @param color  The fill color — use `Color{255,255,255,255}` for white,
@@ -1106,6 +1175,11 @@ void fillCanvas(Canvas& canvas, Color color);
 /// Rect actual = drawColorBar(canvas, barRect, spec, style,
 ///                             Orientation::Horizontal);
 /// @endcode
+///
+/// @pre `canvas.pixels` non-null; `bounds.width` and `bounds.height` > 0;
+/// `spec.colormap` non-empty. All asserted in debug builds.
+/// @warning In release builds (`-DNDEBUG`) invalid input is undefined
+/// behavior.
 ///
 /// @param canvas      Target pixel buffer. Must be pre-allocated (see Canvas).
 /// @param bounds      Where to draw the bar — `{x, y, width, height}` in
@@ -1150,6 +1224,13 @@ Rect drawColorBar(Canvas& canvas, Rect bounds, const Spec& spec, const Style& st
 /// drawTicks(canvas, barRect, spec, style, Orientation::Horizontal);
 /// @endcode
 ///
+/// @pre `canvas.pixels` non-null; `barBounds.width`/`barBounds.height` > 0;
+/// the scale range positive (`scale.min < scale.max`); for logarithmic
+/// scales, `scale.min` > 0 and every tick value > 0. All asserted in debug
+/// builds.
+/// @warning In release builds (`-DNDEBUG`) invalid input is undefined
+/// behavior.
+///
 /// @param canvas      Target pixel buffer.
 /// @param barBounds   The bounding box of the colorbar (as returned by
 ///                    drawColorBar(), or the same Rect you passed to it).
@@ -1180,6 +1261,12 @@ Rect drawTicks(Canvas& canvas, Rect barBounds, const Spec& spec, const Style& st
 /// drawSubTicks(canvas, barRect, spec, style, Orientation::Horizontal);
 /// @endcode
 ///
+/// @pre `canvas.pixels` non-null; `barBounds.width`/`barBounds.height` > 0;
+/// the scale range positive; for logarithmic scales, `scale.min` > 0 and
+/// every sub-tick value > 0. All asserted in debug builds.
+/// @warning In release builds (`-DNDEBUG`) invalid input is undefined
+/// behavior.
+///
 /// @param canvas      Target pixel buffer.
 /// @param barBounds   The bounding box of the colorbar.
 /// @param spec        Provides sub-tick values via `spec.subTicks`. If empty,
@@ -1209,6 +1296,10 @@ Rect drawSubTicks(Canvas& canvas, Rect barBounds, const Spec& spec, const Style&
 /// Rect labelRect{barRect.x, 5, barRect.width, 35};  // centered above bar
 /// drawLabel(canvas, labelRect, spec.label, style);
 /// @endcode
+///
+/// @pre `canvas.pixels` non-null (asserted in debug builds).
+/// @warning In release builds (`-DNDEBUG`) a null pixel buffer is undefined
+/// behavior.
 ///
 /// @param canvas Target pixel buffer.
 /// @param bounds Rectangle where the label should be placed. The label is
@@ -1243,6 +1334,12 @@ Rect drawLabel(Canvas& canvas, Rect bounds, const std::string& text, const Style
 /// @note This is the layout engine used internally by drawLegend(). Call it
 /// directly when you need the same layout for both raster and vector output,
 /// or when you want to inspect/modify the layout before drawing.
+///
+/// @pre `canvasWidth` and `canvasHeight` must be positive, and `style.font`
+/// must be a valid font (default-constructed or from loadFont()). These are
+/// **not** asserted — invalid values silently produce nonsensical layout.
+/// @warning In release builds (`-DNDEBUG`) there are no checks at all;
+/// invalid dimensions or font handles are undefined behavior.
 ///
 /// @param canvasWidth  Total canvas width in pixels.
 /// @param canvasHeight Total canvas height in pixels.
@@ -1297,6 +1394,11 @@ LegendLayout computeLegendLayout(int canvasWidth, int canvasHeight,
 /// - Horizontal orientation with custom positioning
 /// - Manual control over tick label positions
 /// - Mixing scibar elements with other custom graphics
+///
+/// @pre `canvas.pixels` non-null, `canvas.width`/`canvas.height` > 0, and
+/// `spec.colormap` non-empty. All asserted in debug builds.
+/// @warning In release builds (`-DNDEBUG`) invalid input is undefined
+/// behavior.
 ///
 /// @param canvas      Target pixel buffer. Should be pre-filled with a
 ///                    background color (e.g., white for light themes).
@@ -1356,6 +1458,11 @@ LayoutResult drawLegend(Canvas& canvas, const Spec& spec,
 /// @note The returned string is a complete, standalone SVG document — you
 /// can write it directly to a `.svg` file.
 ///
+/// @pre `spec.colormap` non-empty and `options.totalWidth`/`totalHeight`
+/// must be positive (i.e. > 0). All asserted in debug builds.
+/// @warning In release builds (`-DNDEBUG`) invalid input is undefined
+/// behavior.
+///
 /// @param spec        Data + colormap specification.
 /// @param style       Visual style (controls colors, font, tick sizes).
 /// @param options     SVG canvas size (`totalWidth`, `totalHeight`) and
@@ -1388,6 +1495,12 @@ std::string exportToSVG(const Spec& spec,
 /// @note This is the SVG equivalent of drawLegend(). If you need precise
 /// control over element placement (e.g., for hybrid figures), use
 /// exportToSVG() with SVGOptions instead.
+///
+/// @pre `spec.colormap` non-empty and `canvasWidth`/`canvasHeight` > 0.
+/// These are enforced (via assertions in debug builds) by the underlying
+/// computeLegendLayout()/exportToSVG().
+/// @warning In release builds (`-DNDEBUG`) invalid input is undefined
+/// behavior.
 ///
 /// @param spec         Data + colormap specification.
 /// @param style        Visual style (defaults to light theme).
@@ -1425,13 +1538,21 @@ std::string exportLegendToSVG(const Spec& spec,
 /// consider writing PNG directly using stb_image_write (see the
 /// full_CLI_demo_app example).
 ///
+/// @pre `canvas` must be a valid non-empty canvas (`pixels` non-null,
+/// `width`/`height` > 0). Unlike the drawing functions, the pixel buffer is
+/// **not** validated here — a null `canvas.pixels` with a non-empty canvas
+/// dereferences even in debug builds.
+/// @note This writer reports *runtime* failures (unwritable file, write
+/// error) by returning `false` in **all** builds — it does not assert on
+/// them. The only caller responsibility is passing a valid canvas.
+///
 /// @param canvas The rendered pixel buffer.
 /// @param path   Output file path (e.g., `"colorbar.ppm"` or
 ///               `"/tmp/output.ppm"`).
 ///
 /// @return `true` if the file was written successfully, `false` if the
-///         file could not be opened (e.g., directory doesn't exist,
-///         permissions denied, or canvas has no pixels).
+///         file could not be opened (e.g., directory doesn't exist or
+///         permissions denied).
 ///
 /// @see Canvas, fillCanvas()
 bool writePPM(const Canvas& canvas, const char* path);
@@ -1462,6 +1583,12 @@ bool writePPM(const Canvas& canvas, const char* path);
 /// writeTGA(canvas, "colorbar.tga");            // 32-bit RGBA (default)
 /// writeTGA(canvas, "print.tga", true);          // 24-bit RGB (no alpha)
 /// @endcode
+///
+/// @pre `canvas.pixels` non-null (asserted in debug builds).
+/// @note Unlike the pure-assert drawing functions, this writer also checks
+/// the canvas and the output file at runtime and returns `false` on failure
+/// in **all** builds — the `assert()` here is a debug aid, not the only
+/// protection.
 ///
 /// @param canvas   The rendered pixel buffer (packed `0xAABBGGRR`).
 /// @param path     Output file path (e.g., `"colorbar.tga"`).
@@ -1535,6 +1662,12 @@ bool writeTGA(const Canvas& canvas, const char* path, bool use24bit = false);
 /// @note To disable built-in PNG support (e.g., to use your own stb_image_write
 /// or reduce code size), `#define SCIBAR_NO_PNG` before including scibar.hpp.
 /// PPM, TGA, and SVG output are unaffected. See the FAQ for details.
+///
+/// @pre `opts.colormap` non-empty and `path` non-null/non-empty (asserted in
+/// debug builds).
+/// @note Runtime failures (unrecognized extension, disabled PNG support via
+/// `SCIBAR_NO_PNG`, unwritable file) return `false` in **all** builds; only
+/// the two preconditions above are assert-only.
 ///
 /// @param opts  All settings — at minimum, set `opts.colormap`.
 /// @param path  Output file path. Extension must be `.ppm`, `.png`, `.tga`,
@@ -1920,6 +2053,9 @@ inline std::vector<scibar::Color> vik() {
 ///
 /// @note `t` is clamped to [0, 1]. Values outside this range produce the
 /// first or last color.
+/// @note This function is fully defensive — it never asserts, never throws,
+/// and has no undefined behavior: an empty colormap returns black and `t` is
+/// always clamped.
 ///
 /// @param cmap The colormap to sample from. Must not be empty (if empty,
 ///             returns black).
@@ -1982,6 +2118,9 @@ inline Color sampleColormap(const ColorMapView& cmap, float t) {
 /// - `.bmp`  → `image/bmp`
 /// - Everything else → `application/octet-stream`
 ///
+/// @note Fully defensive — never asserts or throws. A missing or unreadable
+/// file simply yields an empty string.
+///
 /// @param filePath  Path to the image file on disk.
 /// @return A `data:` URI string, or an empty string if the file could not
 ///         be read.
@@ -2023,6 +2162,7 @@ std::string imageToDataURI(const std::string& filePath);
 #include <cmath>
 #include <algorithm>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <unordered_map>
 
@@ -36044,32 +36184,32 @@ Style Style::defaultDark() {
 // Font loading
 // =========================================================================
 
-Font loadFont(const char* ttfFilePath, float size) {
-    assert(ttfFilePath && "ttfFilePath must not be null");
+std::optional<Font> loadFont(const char* ttfFilePath, float size) {
+    if (ttfFilePath == nullptr || ttfFilePath[0] == '\0') return std::nullopt;
 
     // Read file
     FILE* f = fopen(ttfFilePath, "rb");
-    assert(f && "Failed to open font file");
+    if (!f) return std::nullopt;
 
     fseek(f, 0, SEEK_END);
     long fileSize = ftell(f);
     fseek(f, 0, SEEK_SET);
-    assert(fileSize > 0 && "Font file is empty");
+    if (fileSize <= 0) { fclose(f); return std::nullopt; }
 
     std::vector<uint8_t> ttfData(static_cast<size_t>(fileSize));
     size_t read = fread(ttfData.data(), 1, static_cast<size_t>(fileSize), f);
     fclose(f);
-    assert(read == static_cast<size_t>(fileSize) && "Failed to read font file");
+    if (read != static_cast<size_t>(fileSize)) return std::nullopt;
 
     // Insert into static storage first, then get a stable handle
     FontEntry entry;
     entry.ttfData = std::move(ttfData);
 
     int offset = stbtt_GetFontOffsetForIndex(entry.ttfData.data(), 0);
-    assert(offset >= 0 && "Failed to find font data offset");
+    if (offset < 0) return std::nullopt;
 
     int ok = stbtt_InitFont(&entry.stbInfo, entry.ttfData.data(), offset);
-    assert(ok && "Failed to initialize font");
+    if (!ok) return std::nullopt;
 
     // Use a unique key — address of the FontEntry in the static map is stable
     static int fontIdCounter = 0;

@@ -9,6 +9,12 @@ scibar provides three API levels — **zero-friction** (one call to file),
 > [FAQ](@ref faq) ·
 > [Full API Reference](namespacescibar.html)
 
+> **Error handling:** scibar never throws exceptions. Invalid input is caught
+> by `assert()` in debug builds and is undefined behavior in release builds;
+> runtime I/O failures are returned as `bool`/empty values. See the
+> [FAQ Error Handling](@ref faq) section and each function's `@pre`/`@warning`
+> tags in the [API Reference](namespacescibar.html) for per-function details.
+
 ---
 
 ## Zero-Friction API — one call to file
